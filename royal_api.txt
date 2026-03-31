@@ -1,0 +1,109 @@
+FROM docker.io/library/maven:3.9.4-eclipse-temurin-17 AS build
+WORKDIR /app
+COPY . .
+RUN mvn clean package -DskipTests
+FROM docker.io/library/eclipse-temurin:17-jre
+WORKDIR /app
+COPY --from=build /app/target/*-jar-with-dependencies.jar app.jar
+EXPOSE 8080
+ENTRYPOINT ["java", "-jar", "app.jar"]
+-----------
+/* * Copyright © 2025 Devin B. Royal. * All Rights Reserved. */
+package com.royal.api;
+import com.royal.api.engines.GhostLinkEngine;
+import io.javalin.Javalin;
+
+public class Application {
+    public static void main(String[] args) {
+        GhostLinkEngine ghost = new GhostLinkEngine();
+        Javalin app = Javalin.create().start(8080);
+        
+        app.get("/health", ctx -> ctx.result("Royal Engine: ONLINE"));
+        app.post("/ghost-link/trap", ctx -> {
+            try {
+                String key = ctx.header("X-API-Key");
+                ctx.json(ghost.generateTrap(key));
+            } catch (Exception e) { ctx.status(401).result(e.getMessage()); }
+        });
+    }
+}
+
+---------------
+/* * Copyright © 2025 Devin B. Royal. * All Rights Reserved. */
+package com.royal.api.engines;
+
+import com.royal.api.core.BaseEngine;
+import java.util.regex.Pattern;
+
+/**
+ * ContextCutterEngine: Reduces LLM overhead by stripping noise, 
+ * HTML boilerplate, and redundant whitespace.
+ */
+public class ContextCutterEngine extends BaseEngine {
+
+    private static final Pattern HTML_TAGS = Pattern.compile("<[^>]*>");
+    private static final Pattern MULTI_SPACE = Pattern.compile("\\s+");
+
+    public String optimize(String apiKey, String rawContent) {
+        if (!isValidKey(apiKey)) throw new SecurityException("UNAUTHORIZED");
+
+        int initialLength = rawContent.length();
+        
+        // Strip HTML tags
+        String clean = HTML_TAGS.matcher(rawContent).replaceAll(" ");
+        
+        // Collapse multiple spaces/newlines into a single space
+        clean = MULTI_SPACE.matcher(clean).replaceAll(" ").trim();
+
+        int savedChars = initialLength - clean.length();
+        reportUsage(apiKey, "CHARS_SAVED", savedChars);
+
+        return clean;
+    }
+}
+/* * Copyright © 2025 Devin B. Royal. * All Rights Reserved. */
+-------------
+/* * Copyright © 2025 Devin B. Royal. * All Rights Reserved. */
+package com.royal.api.engines;
+import com.royal.api.core.BaseEngine;
+import java.util.Map;
+import java.util.UUID;
+
+public class GhostLinkEngine extends BaseEngine {
+    public Map<String, String> generateTrap(String apiKey) {
+        if (!isValidKey(apiKey)) throw new SecurityException("Unauthorized");
+        String tid = UUID.randomUUID().toString();
+        reportUsage(apiKey, "GHOST_LINK_TRAP", 1);
+        return Map.of("snippet", "<a href='/verify/"+tid+"' style='display:none;'>Check</a>", "trap_id", tid);
+    }
+}
+
+-------------
+/* * Copyright © 2025 Devin B. Royal. * All Rights Reserved. */
+package com.royal.api.core;
+import java.util.UUID;
+public abstract class BaseEngine {
+    protected void reportUsage(String apiKey, String feature, int count) {
+        System.out.printf("[BILLING] Key: %s | Feature: %s | Units: %d%n", apiKey, feature, count);
+    }
+    protected boolean isValidKey(String apiKey) { return apiKey != null && apiKey.startsWith("sk_royal_"); }
+}
+------------
+cat << 'EOF' > "${BASE_DIR}/engine/pom.xml"
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>com.royal.api</groupId><artifactId>royal-engine</artifactId><version>1.0.0</version>
+    <properties><maven.compiler.source>17</maven.compiler.source><maven.compiler.target>17</maven.compiler.target></properties>
+    <dependencies>
+        <dependency><groupId>io.javalin</groupId><artifactId>javalin</artifactId><version>5.6.3</version></dependency>
+        <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-simple</artifactId><version>2.0.9</version></dependency>
+        <dependency><groupId>redis.clients</groupId><artifactId>jedis</artifactId><version>5.0.2</version></dependency>
+        <dependency><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-databind</artifactId><version>2.15.3</version></dependency>
+    </dependencies>
+    <build><plugins><plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-assembly-plugin</artifactId>
+    <configuration><archive><manifest><mainClass>com.royal.api.Application</mainClass></manifest></archive>
+    <descriptorRefs><descriptorRef>jar-with-dependencies</descriptorRef></descriptorRefs></configuration>
+    <executions><execution><id>make-assembly</id><phase>package</phase><goals><goal>single</goal></goals></execution></executions>
+    </plugin></plugins></build>
+</project>
+EOF
